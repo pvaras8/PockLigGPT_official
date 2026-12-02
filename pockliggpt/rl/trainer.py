@@ -348,14 +348,29 @@ def run_ppo_training(cfg, adapter):
         print("all_scores", all_scores)
         tbar.set_description(f"| Época: {i+1} | Recompensa Promedio: {score:.3f} |")
 
+        checkpoint_ppo = {
+            "epoch": i + 1,
+            "model_state_dict": model.state_dict(),
+            "optimizer_state_dict": opt.state_dict(),
+            "all_scores": all_scores,
+        }
+
+        ckpt_dir = os.path.dirname(ckpt_ppo_path)
+        ckpt_stem, ckpt_ext = os.path.splitext(os.path.basename(ckpt_ppo_path))
+        if ckpt_stem.endswith("_best"):
+            ckpt_stem = ckpt_stem[:-5]
+        epoch_ckpt_path = os.path.join(
+            ckpt_dir,
+            f"{ckpt_stem}_epoch_{i + 1:03d}{ckpt_ext or '.pt'}",
+        )
+        torch.save(checkpoint_ppo, epoch_ckpt_path)
+        print(
+            f"💾 Checkpoint guardado en {epoch_ckpt_path} "
+            f"(Época {i+1}, Recompensa: {score:.3f})"
+        )
+
         if score > best_score:
             best_score = score
-            checkpoint_ppo = {
-                "epoch": i + 1,
-                "model_state_dict": model.state_dict(),
-                "optimizer_state_dict": opt.state_dict(),
-                "all_scores": all_scores,
-            }
             torch.save(checkpoint_ppo, ckpt_ppo_path)
             print(
                 f"✅ Nuevo mejor modelo guardado en {ckpt_ppo_path} "

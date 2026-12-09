@@ -25,6 +25,10 @@ def parse_args() -> argparse.Namespace:
 
     parser.add_argument("--pocket-str-path", type=str, default="", help="Ruta a pocket_str.txt")
     parser.add_argument("--pocket-emb-path", type=str, default="", help="Ruta a pocket_emb.npy")
+    parser.add_argument(
+        "--output-dir", type=str, default="",
+        help="Directorio exacto del experimento; por defecto conserva el layout timestamped",
+    )
     return parser.parse_args()
 
 
@@ -96,7 +100,7 @@ def _apply_cli_docking_overrides(vars_cfg: dict, args: argparse.Namespace) -> No
     print(f"- center: {center_x}, {center_y}, {center_z}")
 
 
-def _build_experiment_layout(cfg, vars_cfg: dict) -> None:
+def _build_experiment_layout(cfg, vars_cfg: dict, output_dir: str = "") -> None:
     reward_cfg = _ensure_section(cfg, "reward")
     docking_cfg = _ensure_section(reward_cfg, "docking")
 
@@ -104,7 +108,11 @@ def _build_experiment_layout(cfg, vars_cfg: dict) -> None:
     receptor_name = os.path.splitext(os.path.basename(receptor_path))[0] or "unknown_receptor"
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
 
-    run_dir = os.path.abspath(os.path.join("experiments", "rl", receptor_name, timestamp))
+    run_dir = os.path.abspath(
+        output_dir or os.path.join("experiments", "rl", receptor_name, timestamp)
+    )
+    if output_dir and os.path.exists(run_dir) and os.listdir(run_dir):
+        raise FileExistsError(f"El directorio --output-dir ya existe y no está vacío: {run_dir}")
     ckpt_dir = os.path.join(run_dir, "checkpoints")
     logs_dir = os.path.join(run_dir, "logs")
     reward_dir = os.path.join(run_dir, "reward")
@@ -130,6 +138,7 @@ def _build_experiment_layout(cfg, vars_cfg: dict) -> None:
     output_cfg["trajectories_dir"] = trajectories_dir
     output_cfg["attention_dir"] = attention_dir
     output_cfg["run_dir"] = run_dir
+    output_cfg["checkpoint_metadata_file"] = os.path.join(run_dir, "checkpoint_rewards.csv")
 
     reward_cfg["results_output_prefix"] = os.path.join(reward_dir, "reward_results")
     docking_cfg["smiles_output_file"] = os.path.join(run_dir, "smiles_input.smi")
@@ -161,7 +170,7 @@ def main() -> None:
     validate_conditioning_assets(cfg)
     vars_cfg = _load_docking_vars(cfg)
     _apply_cli_docking_overrides(vars_cfg, args)
-    _build_experiment_layout(cfg, vars_cfg)
+    _build_experiment_layout(cfg, vars_cfg, args.output_dir.strip())
 
     adapter = build_model_adapter(cfg)
     run_ppo_training(cfg, adapter)

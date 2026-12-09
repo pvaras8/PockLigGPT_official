@@ -391,6 +391,34 @@ Before running RL with docking reward:
 * affinity model checkpoints available under `Affinity_Prediction_Model/checkpoints/`
 * docking config correctly set
 
+## Multi-checkpoint generation
+
+PPO runs now write `checkpoint_rewards.csv` alongside the run, with `epoch`,
+`reward`, and the exact epoch-checkpoint path. Checkpoint contents are
+unchanged. `scripts/train_ppo.py --output-dir PATH` provides an exact,
+non-overwriting output location; omitting it preserves the timestamped layout.
+
+Sequential generation across selected checkpoints is available with:
+
+```bash
+python scripts/generate_multi_checkpoint.py \
+  --reward-metadata /path/checkpoint_rewards.csv \
+  --checkpoint-dir /path/checkpoints \
+  --config config/inference/sequence_add.yaml \
+  --pocket-str-path /path/target_pocket.txt \
+  --pocket-emb-path /path/target_embedding.npy \
+  --output-dir /path/new_output \
+  --total-molecules 10000 --selection-strategy best_per_window \
+  --num-checkpoints 5 --allocation-strategy reward_weighted \
+  --reward-exponent 2.0 --seed 42 --device auto
+```
+
+The command invokes the existing `inference.py` once per checkpoint, validates
+and canonicalizes with RDKit, evaluates each unique isomeric canonical SMILES
+once, and retains every checkpoint-to-molecule relationship. Historical runs
+must supply an explicit researcher-verified metadata CSV; rewards are never
+inferred from filenames.
+
 ---
 
 ## ⚡ Compute Requirements

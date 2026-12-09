@@ -1,6 +1,7 @@
 import os
 import pickle
 import random
+import csv
 from typing import Dict, Tuple
 
 import numpy as np
@@ -240,6 +241,20 @@ def save_loss_stats(loss_history_file: str, stats: dict):
         f.write(f"{stats['loss']},{stats['pg_loss']},{stats['vf_loss']}\n")
 
 
+def save_checkpoint_metadata(path: str, epoch: int, reward: float, checkpoint_path: str) -> None:
+    """Append independently readable metadata without changing checkpoint contents."""
+    exists = os.path.exists(path)
+    with open(path, "a", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=["epoch", "reward", "checkpoint_path"])
+        if not exists:
+            writer.writeheader()
+        writer.writerow({
+            "epoch": epoch,
+            "reward": reward,
+            "checkpoint_path": os.path.abspath(checkpoint_path),
+        })
+
+
 def run_ppo_training(cfg, adapter):
     if "seed" in cfg:
         set_seed(int(cfg["seed"]))
@@ -364,6 +379,13 @@ def run_ppo_training(cfg, adapter):
             f"{ckpt_stem}_epoch_{i + 1:03d}{ckpt_ext or '.pt'}",
         )
         torch.save(checkpoint_ppo, epoch_ckpt_path)
+        metadata_path = str(
+            cfg["output"].get(
+                "checkpoint_metadata_file",
+                os.path.join(ckpt_dir, "checkpoint_rewards.csv"),
+            )
+        )
+        save_checkpoint_metadata(metadata_path, i + 1, score, epoch_ckpt_path)
         print(
             f"💾 Checkpoint guardado en {epoch_ckpt_path} "
             f"(Época {i+1}, Recompensa: {score:.3f})"

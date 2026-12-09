@@ -38,6 +38,10 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--dtype", choices=("float32", "float16", "bfloat16"))
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--max-attempt-multiplier", type=int)
+    parser.add_argument(
+        "--strict-checkpoint-integrity", action="store_true",
+        help="Compute and record full SHA-256 hashes for checkpoint files",
+    )
     return parser.parse_args()
 
 
@@ -45,14 +49,6 @@ def write_csv(path: Path, fields: list[str], rows: list[dict]) -> None:
     with path.open("w", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(handle, fieldnames=fields)
         writer.writeheader(); writer.writerows(rows)
-
-
-def sha256_file(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
 
 
 def molecular_identity(generated_smiles: str) -> tuple[str, str] | None:
@@ -69,7 +65,10 @@ def main() -> None:
     for path in (args.reward_metadata, args.config, args.pocket_str_path, args.pocket_emb_path):
         if not path.is_file():
             raise FileNotFoundError(path)
-    available = load_checkpoints(args.reward_metadata, args.checkpoint_dir)
+    available = load_checkpoints(
+        args.reward_metadata, args.checkpoint_dir,
+        strict_integrity=args.strict_checkpoint_integrity,
+    )
     epochs = [int(value) for value in args.explicit_epochs.split(",") if value.strip()]
     selected = select_checkpoints(available, args.selection_strategy, args.num_checkpoints, epochs)
     allocations = allocate_budget(selected, args.total_molecules, args.allocation_strategy, args.reward_exponent)
@@ -86,7 +85,7 @@ def main() -> None:
         for option, value in (("--base-checkpoint", args.base_checkpoint), ("--seed-smiles-csv", args.seed_smiles_csv), ("--seed-smiles-column", args.seed_smiles_column), ("--batch-size", args.batch_size), ("--dtype", args.dtype), ("--max-attempt-multiplier", args.max_attempt_multiplier)):
             if value is not None: cmd.extend([option, str(value)])
         subprocess.run(cmd, check=True)
-        selection_rows.append({"checkpoint_epoch": checkpoint.epoch, "checkpoint_reward": checkpoint.reward, "checkpoint_path": str(checkpoint.path), "checkpoint_sha256": sha256_file(checkpoint.path), "weight": checkpoint.reward ** args.reward_exponent if args.allocation_strategy == "reward_weighted" else 1.0, "allocation": allocation, "generation_seed": seed})
+        selection_rows.append({"checkpoint_epoch": checkpoint.epoch, "checkpoint_reward": checkpoint.reward, "checkpoint_path": str(checkpoint.path), "checkpoint_file_size": checkpoint.file_size, "checkpoint_modification_time_ns": checkpoint.modification_time_ns, "checkpoint_sha256": checkpoint.sha256 or "", "integrity_mode": "sha256" if args.strict_checkpoint_integrity else "metadata", "weight": checkpoint.reward ** args.reward_exponent if args.allocation_strategy == "reward_weighted" else 1.0, "allocation": allocation, "generation_seed": seed})
         checkpoint_raw = checkpoint_invalid = checkpoint_valid = 0
         for index, row in enumerate(csv.DictReader(raw_path.open(newline="", encoding="utf-8-sig"))):
             generated = str(row.get("SMILES", "")).strip()

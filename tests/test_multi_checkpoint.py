@@ -4,6 +4,7 @@ import pytest
 
 import csv
 
+import pockliggpt.generation as generation
 from pockliggpt.generation import Checkpoint, allocate_budget, load_checkpoints, select_checkpoints
 from scripts.generate_multi_checkpoint import molecular_identity
 
@@ -39,7 +40,7 @@ def test_invalid_weighted_rewards_are_rejected():
         allocate_budget(checkpoints([1, 0]), 10)
 
 
-def test_checkpoint_discovery_deduplicates_alias_contents(tmp_path):
+def test_checkpoint_discovery_deduplicates_epoch_alias_metadata(tmp_path):
     first = tmp_path / "epoch.pt"; first.write_bytes(b"same")
     alias = tmp_path / "best.pt"; alias.write_bytes(b"same")
     metadata = tmp_path / "rewards.csv"
@@ -52,6 +53,38 @@ def test_checkpoint_discovery_deduplicates_alias_contents(tmp_path):
         ])
     loaded = load_checkpoints(metadata)
     assert len(loaded) == 1
+    assert loaded[0].file_size == 4
+    assert loaded[0].sha256 is None
+
+
+def test_default_checkpoint_discovery_does_not_read_checkpoint_contents(tmp_path, monkeypatch):
+    checkpoint = tmp_path / "epoch.pt"; checkpoint.write_bytes(b"large-model-placeholder")
+    metadata = tmp_path / "rewards.csv"
+    metadata.write_text(f"epoch,reward,checkpoint_path\n1,2.0,{checkpoint}\n")
+    monkeypatch.setattr(generation, "_sha256", lambda path: (_ for _ in ()).throw(AssertionError("hashed")))
+    loaded = load_checkpoints(metadata)
+    assert loaded[0].path == checkpoint
+
+
+def test_strict_checkpoint_integrity_records_content_hash(tmp_path):
+    checkpoint = tmp_path / "epoch.pt"; checkpoint.write_bytes(b"checkpoint")
+    metadata = tmp_path / "rewards.csv"
+    metadata.write_text(f"epoch,reward,checkpoint_path\n1,2.0,{checkpoint}\n")
+    loaded = load_checkpoints(metadata, strict_integrity=True)
+    assert loaded[0].sha256 == generation._sha256(checkpoint)
+
+
+def test_content_aliases_require_strict_integrity_for_detection(tmp_path):
+    first = tmp_path / "epoch_001.pt"; first.write_bytes(b"same-checkpoint")
+    alias = tmp_path / "best.pt"; alias.write_bytes(b"same-checkpoint")
+    metadata = tmp_path / "rewards.csv"
+    metadata.write_text(
+        "epoch,reward,checkpoint_path\n"
+        f"1,2.0,{first}\n"
+        f"2,3.0,{alias}\n"
+    )
+    assert len(load_checkpoints(metadata)) == 2
+    assert len(load_checkpoints(metadata, strict_integrity=True)) == 1
 
 
 def test_checkpoint_discovery_rejects_missing_and_nonfinite_rewards(tmp_path):

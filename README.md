@@ -419,6 +419,14 @@ once, and retains every checkpoint-to-molecule relationship. Historical runs
 must supply an explicit researcher-verified metadata CSV; rewards are never
 inferred from filenames.
 
+Normal generation records checkpoint path, epoch, reward, file size, and
+nanosecond modification time without reading large checkpoint contents. Add
+`--strict-checkpoint-integrity` only when full SHA-256 verification is required;
+this intentionally reads every selected/discovered checkpoint and is disabled
+by default. Repeated paths and duplicate epoch metadata are collapsed normally;
+content-identical aliases across different epochs are detected only in strict
+mode.
+
 ---
 
 ## ⚡ Compute Requirements

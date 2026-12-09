@@ -22,12 +22,19 @@ class Checkpoint:
     epoch: int
     reward: float
     path: Path
+    file_size: int = 0
+    modification_time_ns: int = 0
+    sha256: str | None = None
 
 
-def load_checkpoints(metadata: Path, checkpoint_dir: Path | None = None) -> list[Checkpoint]:
+def load_checkpoints(
+    metadata: Path, checkpoint_dir: Path | None = None, *, strict_integrity: bool = False,
+) -> list[Checkpoint]:
     rows = list(csv.DictReader(metadata.open(newline="", encoding="utf-8-sig")))
     result: list[Checkpoint] = []
+    seen_paths: set[Path] = set()
     seen_hashes: set[str] = set()
+    by_epoch: dict[int, Checkpoint] = {}
     for row in rows:
         try:
             epoch = int(row["epoch"])
@@ -41,16 +48,31 @@ def load_checkpoints(metadata: Path, checkpoint_dir: Path | None = None) -> list
         path = path.resolve()
         if not path.is_file():
             raise FileNotFoundError(f"Checkpoint not found: {path}")
-        digest = _sha256(path)
-        if digest in seen_hashes:
+        if path in seen_paths:
             continue
-        seen_hashes.add(digest)
-        result.append(Checkpoint(epoch, reward, path))
+        seen_paths.add(path)
+        stat = path.stat()
+        digest = _sha256(path) if strict_integrity else None
+        if digest is not None and digest in seen_hashes:
+            continue
+        if digest is not None:
+            seen_hashes.add(digest)
+        checkpoint = Checkpoint(
+            epoch, reward, path, stat.st_size, stat.st_mtime_ns, digest,
+        )
+        previous = by_epoch.get(epoch)
+        if previous is not None:
+            if previous.reward != reward:
+                raise ValueError(f"Checkpoint metadata contains conflicting rewards for epoch {epoch}")
+            if strict_integrity and previous.sha256 != digest:
+                raise ValueError(f"Checkpoint metadata contains conflicting contents for epoch {epoch}")
+            if str(path) < str(previous.path):
+                by_epoch[epoch] = checkpoint
+            continue
+        by_epoch[epoch] = checkpoint
+    result = list(by_epoch.values())
     if not result:
         raise ValueError("No usable checkpoints were found")
-    epochs = [item.epoch for item in result]
-    if len(epochs) != len(set(epochs)):
-        raise ValueError("Checkpoint metadata contains duplicate epochs with different contents")
     return sorted(result, key=lambda item: (item.epoch, str(item.path)))
 
 
